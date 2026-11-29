@@ -117,12 +117,22 @@ if [ -n "$API_KEY_FILE" ]; then
   AUTH_ARGS=(--api-key-file "$API_KEY_FILE")
 fi
 
+# Knobs the agent profile sets (scripts/run-agent.sh); the defaults are the desk profile as before.
+CACHE_K="${CACHE_K:-q4_0}"
+CACHE_V="${CACHE_V:-q4_0}"
+MMPROJ_ARGS=(--no-mmproj-offload)
+[ "${MMPROJ_OFFLOAD:-0}" = "1" ] && MMPROJ_ARGS=()
+EXTRA_ARGS=()
+[ -n "${IMAGE_MIN_TOKENS:-}" ] && EXTRA_ARGS+=(--image-min-tokens "$IMAGE_MIN_TOKENS")
+[ -n "${REASONING_BUDGET:-}" ] && EXTRA_ARGS+=(--reasoning-budget "$REASONING_BUDGET")
+[ -n "${REASONING_BUDGET_MESSAGE:-}" ] && EXTRA_ARGS+=(--reasoning-budget-message "$REASONING_BUDGET_MESSAGE")
+
 echo "model=$(basename "$MODEL_FILE") ctx=$CTX ub=$UBATCH spec=$SPEC effort=$EFFORT host=$HOST port=$PORT parallel=$PARALLEL"
 
 bash "$(dirname "${BASH_SOURCE[0]}")/_launch-server.sh" "$PORT" "$LOG_FILE" -- "$SERVER" \
   --model  "$MODEL_FILE" \
   --mmproj "$MODEL_DIR/mmproj-F16.gguf" \
-  --no-mmproj-offload \
+  ${MMPROJ_ARGS[@]+"${MMPROJ_ARGS[@]}"} \
   --alias  "$ALIAS" \
   --port "$PORT" --host "$HOST" \
   ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
@@ -130,7 +140,7 @@ bash "$(dirname "${BASH_SOURCE[0]}")/_launch-server.sh" "$PORT" "$LOG_FILE" -- "
   --n-gpu-layers 99 \
   "${SPEC_ARGS[@]}" \
   --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 \
-  --cache-type-k q4_0 --cache-type-v q4_0 \
+  --cache-type-k "$CACHE_K" --cache-type-v "$CACHE_V" \
   --cache-ram "$CACHE_RAM" \
   --kv-unified \
   --flash-attn on \
@@ -142,6 +152,7 @@ bash "$(dirname "${BASH_SOURCE[0]}")/_launch-server.sh" "$PORT" "$LOG_FILE" -- "
   --reasoning-preserve \
   -n 32768 \
   --parallel "$PARALLEL" \
+  ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
   -to 3600
 
 exec bash "$(dirname "${BASH_SOURCE[0]}")/_wait-ready.sh" "$PORT" "$LOG_FILE"
