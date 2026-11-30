@@ -17,6 +17,7 @@ running by accident.
   llm code          Qwen3.6-35B-A3B MoE :8081   llamacpp/qwen3.6-35b-a3b
   llm mtp           Qwen3.6-35B-A3B MTP :8083   llamacpp-mtp/qwen3.6-35b-a3b-mtp
   llm bee           Qwen3.6-27B DFlash  :8082   beellama/qwen3.6-27b-dflash
+  llm factory       Qwen3.8-27B, the software factory's profile :8084 (one slot, 131k, key)
   llm off           stop everything (the assistant may take the GPU after 10 min)
   llm desk [hours]  keep the GPU for yourself (default 4 h): stops the assistant's model
   llm agent         lift the hold and let the assistant load its model now
@@ -41,7 +42,7 @@ status() {
   # -m is not optional here: on this box a connection to a closed port hangs
   # until it times out rather than being refused, so an un-timed probe stalls
   # for as long as curl will wait.
-  for port in 8081 8082 8083 8090; do
+  for port in 8081 8082 8083 8084 8090; do
     if curl -sf -m 2 "http://127.0.0.1:$port/health" >/dev/null 2>&1; then
       local alias_name
       alias_name=$(curl -sf -m 2 "http://127.0.0.1:$port/v1/models" 2>/dev/null \
@@ -120,6 +121,9 @@ case "$target" in
   bee|beellama)   shift; no_args "bee" "$@"
                   bash "$HERE/codeoff.sh" >/dev/null 2>&1
                   exec bash "$HERE/run-beellama-qwen3.6-27b.sh" ;;
+  factory)        shift; no_args "factory" "$@"
+                  bash "$HERE/codeoff.sh" >/dev/null 2>&1
+                  exec bash "$HERE/run-factory.sh" ;;
   mtp)            shift; no_args "mtp" "$@"
                   bash "$HERE/codeoff.sh" >/dev/null 2>&1
                   exec bash "$HERE/run-qwen3.6-35b-a3b-mtp.sh" ;;
