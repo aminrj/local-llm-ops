@@ -71,6 +71,17 @@
 		}
 	}
 
+	@factory path /factory/v1/* /factory/health
+	handle @factory {
+		uri strip_prefix /factory
+		reverse_proxy 127.0.0.1:8084 {
+			flush_interval -1
+			transport http {
+				response_header_timeout 900s
+			}
+		}
+	}
+
 	handle {
 		respond 404
 	}
