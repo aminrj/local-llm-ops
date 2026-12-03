@@ -20,7 +20,7 @@ running by accident.
   llm factory       Qwen3.8-27B, the software factory's profile :8084 (one slot, 131k, key)
   llm off           stop everything (the assistant may take the GPU after 10 min)
   llm desk [hours]  keep the GPU for yourself (default 4 h): stops the assistant's model
-  llm agent         lift the hold and let the assistant load its model now
+  llm agent         stop any desk model, lift the hold, and load the assistant's model now
   llm stayon [hours] keep the PC on (default 4 h; 0 lifts it): no auto-off. Needed when
                     nobody is signed in to Windows and no SSH session is open, e.g. a
                     detached tmux running a long job
@@ -109,9 +109,12 @@ case "$target" in
                   if [ "$hours" = 0 ]; then echo "stayon lifted; the PC may switch itself off when idle."
                   else echo "The PC stays on for ${hours} h (no auto-off)."; fi; status ;;
   agent)          shift; no_args "agent" "$@"
+                  if pgrep -a -x llama-server 2>/dev/null | grep -qv -- '--port 8090'; then
+                    bash "$HERE/codeoff.sh"
+                  fi
                   curl -sf -m 30 -X POST http://127.0.0.1:8091/release >/dev/null \
                     || { echo "ERROR: arbiter not running (make agent-setup)" >&2; exit 1; }
-                  echo "Hold lifted; the assistant loads its model if nothing of yours is running."; status ;;
+                  echo "Hold lifted; the assistant is loading (or already serving) its model."; status ;;
   38|qwen38|3.8)  shift; check_effort "$@"
                   bash "$HERE/codeoff.sh" >/dev/null 2>&1
                   exec bash "$HERE/run-qwen3.8-27b.sh" "$@" ;;
