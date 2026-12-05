@@ -1,0 +1,252 @@
+{
+ "label": "final-qwen38-27b",
+ "port": 8082,
+ "passed": 23,
+ "total": 24,
+ "mean_tokens": 2081,
+ "mean_seconds": 30.0,
+ "rows": [
+  {
+   "task": "lru_cache",
+   "rep": 0,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1288,
+   "seconds": 25.3,
+   "finish": "stop",
+   "reply": "```python\nclass _Node:\n    __slots__ = (\"key\", \"value\", \"prev\", \"next\")\n\n    def __init__(self, key=0, value=0):\n        self.key = key\n        self.value = value\n        self.prev = None\n        self.next = None\n\n\nclass LRU:\n    def __init__(self, capacity: int):\n        self.capacity = capacity\n        self.cache: dict[int, _Node] = {}\n        # Sentinel head (MRU side) and tail (LRU side)\n        self._head = _Node()\n        self._tail = _Node()\n        self._head.next = self._tail\n        self._tail.prev = self._head\n\n    # ---- internal helpers (each O(1)) ----\n\n    def _unlink(self, node: _Node) -> None:\n        node.prev.next = node.next\n        node.next.prev = node.prev\n\n    def _push_front(self, node: _Node) -> None:\n        node.next = self._head.next\n        node.prev = self._head\n        self._head.next.prev = node\n        self._head.next = node\n\n    # ---- public API ----\n\n    def get(self, k: int) -> int:\n        node = self.cache.get(k)\n        if node is None:\n            return -1\n        # move to front (mark as most-recently-used)\n        self._unlink(node)\n        self._push_front(node)\n        return node.value\n\n    def put(self, k: int, v: int) -> None:\n        if k in self.cache:\n            node = self.cache[k]\n            node.value = v\n            self._unlink(node)\n            self._push_front(node)\n        else:\n            node = _Node(key=k, value=v)\n            self.cache[k] = node\n            self._push_front(node)\n            if len(self.cache) > self.capacity:\n                lru = self._tail.prev\n                self._unlink(lru)\n                del self.cache[lru.key]\n```\n\n**How it stays O(1):**\n\n| Operation | Data structure doing the work |\n|-----------|-------------------------------|\n| Lookup / insert / delete by key | `self.cache` (dict) \u2014 O(1) average |\n| Move-to-front / evict-from-back | Doubly-linked list with sentinel head & tail \u2014 constant pointer re-writes, no traversal |\n\n`get` promotes the hit to the MRU end; `put` either updates + promotes an existing key, or inserts a new key at the MRU end and, if the dict exceeds `capacity`, unlinks and deletes the node just behind the tail sentinel (the LRU entry)."
+  },
+  {
+   "task": "lru_cache",
+   "rep": 1,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1404,
+   "seconds": 17.9,
+   "finish": "stop",
+   "reply": "```python\nclass _Node:\n    __slots__ = (\"key\", \"value\", \"prev\", \"next\")\n\n    def __init__(self, key=None, value=None):\n        self.key = key\n        self.value = value\n        self.prev = None\n        self.next = None\n\n\nclass LRU:\n    def __init__(self, capacity):\n        self.capacity = capacity\n        self.cache = {}  # key -> _Node\n        # Sentinels: head (MRU side) and tail (LRU side)\n        self._head = _Node()\n        self._tail = _Node()\n        self._head.next = self._tail\n        self._tail.prev = self._head\n        self.size = 0\n\n    # ---- internal helpers ----\n\n    def _remove(self, node):\n        \"\"\"Unlink *node* from the list (O(1)).\"\"\"\n        node.prev.next = node.next\n        node.next.prev = node.prev\n\n    def _add_to_head(self, node):\n        \"\"\"Insert *node* right after the head sentinel (most-recent slot).\"\"\"\n        node.prev = self._head\n        node.next = self._head.next\n        self._head.next.prev = node\n        self._head.next = node\n\n    # ---- public API ----\n\n    def get(self, k):\n        node = self.cache.get(k)\n        if node is None:\n            return -1\n        # A get counts as a use: move to most-recent position.\n        self._remove(node)\n        self._add_to_head(node)\n        return node.value\n\n    def put(self, k, v):\n        node = self.cache.get(k)\n        if node is not None:\n            # Key already exists: update value, refresh recency.\n            node.value = v\n            self._remove(node)\n            self._add_to_head(node)\n            return\n\n        # New key: evict LRU if at capacity.\n        if self.size >= self.capacity:\n            lru = self._tail.prev  # least-recently-used node\n            self._remove(lru)\n            del self.cache[lru.key]\n            self.size -= 1\n\n        new_node = _Node(k, v)\n        self.cache[k] = new_node\n        self._add_to_head(new_node)\n        self.size += 1\n```\n\n**How it achieves O(1):**\n\n| Operation | Structure used | Why O(1) |\n|-----------|---------------|----------|\n| Lookup by key | `dict` (`self.cache`) | Hash-table lookup |\n| Promote / evict | Doubly-linked list with sentinels | Pointer surgery, no traversal |\n\n* `get(k)` \u2013 dict hit gives the node in O(1); unlinking + re-inserting at the MRU end is O(1) pointer work.\n* `put(k, v)` \u2013 same for existing keys. For a new key, the LRU node is always `tail.prev` (O(1) access), so eviction is also O(1)."
+  },
+  {
+   "task": "lru_cache",
+   "rep": 2,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1059,
+   "seconds": 15.3,
+   "finish": "stop",
+   "reply": "```python\nfrom collections import OrderedDict\n\n\nclass LRU:\n    def __init__(self, capacity: int):\n        self.capacity = capacity\n        self.cache: OrderedDict = OrderedDict()\n\n    def get(self, k):\n        if k not in self.cache:\n            return -1\n        self.cache.move_to_end(k)\n        return self.cache[k]\n\n    def put(self, k, v):\n        if k in self.cache:\n            self.cache.move_to_end(k)\n        self.cache[k] = v\n        if len(self.cache) > self.capacity:\n            self.cache.popitem(last=False)\n```\n\n**How it works:**\n\n| Operation | Data Structure | Cost |\n|-----------|---------------|------|\n| `get` / `put` lookup | `OrderedDict` hash table | O(1) |\n| Mark key as most-recent | `OrderedDict.move_to_end` | O(1) |\n| Evict least-recent | `OrderedDict.popitem(last=False)` | O(1) |\n\n- **`get(k)`** \u2013 Returns the value and moves `k` to the end (most-recent position). Returns `-1` if absent.\n- **`put(k, v)`** \u2013 Inserts or updates `k \u2192 v`, moving it to the end. If the cache exceeds `capacity`, the oldest (least-recently-used) entry is evicted from the front.\n\n`get` counts as a \"use\" because `move_to_end` is called on a successful hit, so a key that was just read will not be the next one evicted."
+  },
+  {
+   "task": "interval_merge",
+   "rep": 0,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 860,
+   "seconds": 13.1,
+   "finish": "stop",
+   "reply": "```python\ndef merge(intervals):\n    if not intervals:\n        return []\n\n    sorted_intervals = sorted(intervals, key=lambda x: x[0])\n\n    merged = [list(sorted_intervals[0])]\n\n    for current in sorted_intervals[1:]:\n        last = merged[-1]\n        if current[0] <= last[1]:\n            last[1] = max(last[1], current[1])\n        else:\n            merged.append(list(current))\n\n    return merged\n```\n\n**How it works:**\n\n1. **No mutation:** `sorted(...)` returns a new list, and each interval appended to `merged` is a fresh `list(...)` copy, so the original `intervals` (and its inner lists) are never modified.\n2. **Sort by start:** Guarantees we only need to compare each interval against the most recent merged interval.\n3. **Merge condition `current[0] <= last[1]`:** The `<=` (rather than `<`) ensures touching intervals like `[1, 2]` and `[2, 3]` are merged into `[1, 3]`.\n4. **Extend end with `max`:** Handles the case where the current interval is fully contained in the last merged one (e.g., `[1, 10]` then `[2, 5]` stays `[1, 10]`)."
+  },
+  {
+   "task": "interval_merge",
+   "rep": 1,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 732,
+   "seconds": 10.9,
+   "finish": "stop",
+   "reply": "```python\ndef merge(intervals):\n    if not intervals:\n        return []\n\n    sorted_intervals = sorted(intervals, key=lambda x: x[0])\n\n    merged = [list(sorted_intervals[0])]\n\n    for start, end in sorted_intervals[1:]:\n        if start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)\n        else:\n            merged.append([start, end])\n\n    return merged\n```"
+  },
+  {
+   "task": "interval_merge",
+   "rep": 2,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 701,
+   "seconds": 10.8,
+   "finish": "stop",
+   "reply": "```python\ndef merge(intervals):\n    if not intervals:\n        return []\n\n    # Sort a copy so the input is never mutated\n    sorted_intervals = sorted(intervals, key=lambda iv: iv[0])\n\n    merged = [list(sorted_intervals[0])]\n\n    for start, end in sorted_intervals[1:]:\n        last = merged[-1]\n        if start <= last[1]:          # overlap or touching\n            last[1] = max(last[1], end)\n        else:\n            merged.append([start, end])\n\n    return merged\n```"
+  },
+  {
+   "task": "tokenize_expr",
+   "rep": 0,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1835,
+   "seconds": 24.4,
+   "finish": "stop",
+   "reply": "```python\ndef evaluate(s):\n    pos = [0]\n\n    def peek():\n        if pos[0] < len(s):\n            return s[pos[0]]\n        return None\n\n    def skip_space():\n        while pos[0] < len(s) and s[pos[0]].isspace():\n            pos[0] += 1\n\n    def parse_expr():\n        result = parse_term()\n        while True:\n            skip_space()\n            if peek() == '+':\n                pos[0] += 1\n                result = result + parse_term()\n            elif peek() == '-':\n                pos[0] += 1\n                result = result - parse_term()\n            else:\n                break\n        return result\n\n    def parse_term():\n        result = parse_factor()\n        while True:\n            skip_space()\n            if peek() == '*':\n                pos[0] += 1\n                result = result * parse_factor()\n            elif peek() == '/':\n                pos[0] += 1\n                divisor = parse_factor()\n                if divisor == 0:\n                    raise ZeroDivisionError(\"division by zero\")\n                result = result / divisor\n            else:\n                break\n        return result\n\n    def parse_factor():\n        skip_space()\n        if peek() == '+':\n            pos[0] += 1\n            return parse_factor()\n        elif peek() == '-':\n            pos[0] += 1\n            return -parse_factor()\n        elif peek() == '(':\n            pos[0] += 1\n            result = parse_expr()\n            skip_space()\n            if peek() != ')':\n                raise ValueError(\"Expected ')'\")\n            pos[0] += 1\n            return result\n        else:\n            skip_space()\n            start = pos[0]\n            while pos[0] < len(s) and s[pos[0]].isdigit():\n                pos[0] += 1\n            if start == pos[0]:\n                raise ValueError(f\"Expected a number at position {pos[0]}\")\n            return int(s[start:pos[0]])\n\n    skip_space()\n    if pos[0] >= len(s):\n        raise ValueError(\"Empty expression\")\n    result = parse_expr()\n    skip_space()\n    if pos[0] < len(s):\n        raise ValueError(f\"Unexpected character at position {pos[0]}: {s[pos[0]]!r}\")\n    return result\n```"
+  },
+  {
+   "task": "tokenize_expr",
+   "rep": 1,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 2653,
+   "seconds": 34.2,
+   "finish": "stop",
+   "reply": "```python\ndef evaluate(s):\n    # Tokenize\n    tokens = []\n    i = 0\n    while i < len(s):\n        if s[i].isspace():\n            i += 1\n        elif s[i].isdigit():\n            j = i\n            while j < len(s) and s[j].isdigit():\n                j += 1\n            tokens.append(('INT', int(s[i:j])))\n            i = j\n        elif s[i] in '+-*/()':\n            tokens.append(('OP', s[i]))\n            i += 1\n        else:\n            raise ValueError(f\"Unexpected character: '{s[i]}'\")\n\n    if not tokens:\n        raise ValueError(\"Empty expression\")\n\n    pos = [0]\n\n    def peek():\n        if pos[0] < len(tokens):\n            return tokens[pos[0]]\n        return None\n\n    def consume():\n        if pos[0] >= len(tokens):\n            raise ValueError(\"Unexpected end of expression\")\n        tok = tokens[pos[0]]\n        pos[0] += 1\n        return tok\n\n    def parse_expr():\n        result = parse_term()\n        while True:\n            tok = peek()\n            if tok is not None and tok[0] == 'OP' and tok[1] in '+-':\n                op = consume()[1]\n                right = parse_term()\n                if op == '+':\n                    result += right\n                else:\n                    result -= right\n            else:\n                break\n        return result\n\n    def parse_term():\n        result = parse_factor()\n        while True:\n            tok = peek()\n            if tok is not None and tok[0] == 'OP' and tok[1] in '*/':\n                op = consume()[1]\n                right = parse_factor()\n                if op == '*':\n                    result *= right\n                else:\n                    if right == 0:\n                        raise ZeroDivisionError(\"division by zero\")\n                    result /= right\n            else:\n                break\n        return result\n\n    def parse_factor():\n        tok = peek()\n        if tok is not None and tok[0] == 'OP' and tok[1] in '+-':\n            op = consume()[1]\n            result = parse_factor()\n            if op == '-':\n                return -result\n            return result\n        return parse_atom()\n\n    def parse_atom():\n        tok = consume()\n        if tok[0] == 'INT':\n            return tok[1]\n        if tok == ('OP', '('):\n            result = parse_expr()\n            closing = consume()\n            if closing != ('OP', ')'):\n                raise ValueError(\"Expected closing parenthesis\")\n            return result\n        raise ValueError(f\"Unexpected token: {tok[1]}\")\n\n    result = parse_expr()\n    if pos[0] != len(tokens):\n        raise ValueError(f\"Unexpected token after expression: {tokens[pos[0]][1]}\")\n    return result\n```"
+  },
+  {
+   "task": "tokenize_expr",
+   "rep": 2,
+   "ok": false,
+   "err": [
+    "ValueError: Unexpected character at position 3"
+   ],
+   "completion_tokens": 1824,
+   "seconds": 25.3,
+   "finish": "stop",
+   "reply": "```python\ndef evaluate(s):\n    pos = 0\n    n = len(s)\n\n    def skip_whitespace():\n        nonlocal pos\n        while pos < n and s[pos] == ' ':\n            pos += 1\n\n    def parse_expr():\n        nonlocal pos\n        result = parse_term()\n        while pos < n and s[pos] in ('+', '-'):\n            op = s[pos]\n            pos += 1\n            skip_whitespace()\n            right = parse_term()\n            if op == '+':\n                result += right\n            else:\n                result -= right\n        return result\n\n    def parse_term():\n        nonlocal pos\n        result = parse_factor()\n        while pos < n and s[pos] in ('*', '/'):\n            op = s[pos]\n            pos += 1\n            skip_whitespace()\n            right = parse_factor()\n            if op == '*':\n                result *= right\n            else:\n                if right == 0:\n                    raise ZeroDivisionError(\"division by zero\")\n                result = result / right\n        return result\n\n    def parse_factor():\n        nonlocal pos\n        skip_whitespace()\n        if pos < n and s[pos] == '-':\n            pos += 1\n            return -parse_factor()\n        if pos < n and s[pos] == '+':\n            pos += 1\n            return parse_factor()\n        return parse_atom()\n\n    def parse_atom():\n        nonlocal pos\n        skip_whitespace()\n        if pos < n and s[pos] == '(':\n            pos += 1\n            result = parse_expr()\n            skip_whitespace()\n            if pos < n and s[pos] == ')':\n                pos += 1\n            else:\n                raise ValueError(\"Expected closing parenthesis\")\n            return result\n        start = pos\n        while pos < n and s[pos].isdigit():\n            pos += 1\n        if pos == start:\n            raise ValueError(f\"Expected number at position {pos}\")\n        return int(s[start:pos])\n\n    skip_whitespace()\n    result = parse_expr()\n    skip_whitespace()\n    if pos < n:\n        raise ValueError(f\"Unexpected character at position {pos}\")\n    return result\n```"
+  },
+  {
+   "task": "topo_sort",
+   "rep": 0,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1835,
+   "seconds": 27.1,
+   "finish": "stop",
+   "reply": "```python\nimport heapq\n\n\ndef toposort(graph):\n    # Collect all nodes (keys and all dependencies)\n    all_nodes = set(graph.keys())\n    for deps in graph.values():\n        all_nodes.update(deps)\n\n    # Build pending-dependency counts and reverse (dependent) mapping\n    deps_count = {node: 0 for node in all_nodes}\n    dependents = {node: [] for node in all_nodes}\n\n    for node, deps in graph.items():\n        for dep in deps:\n            deps_count[node] += 1\n            dependents[dep].append(node)\n\n    # Seed the min-heap with nodes that have no unresolved dependencies\n    heap = [node for node in all_nodes if deps_count[node] == 0]\n    heapq.heapify(heap)\n\n    result = []\n    while heap:\n        node = heapq.heappop(heap)\n        result.append(node)\n        for dependent in dependents[node]:\n            deps_count[dependent] -= 1\n            if deps_count[dependent] == 0:\n                heapq.heappush(heap, dependent)\n\n    if len(result) != len(all_nodes):\n        raise ValueError(\"Cycle detected in graph\")\n\n    return result\n```"
+  },
+  {
+   "task": "topo_sort",
+   "rep": 1,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 2083,
+   "seconds": 29.9,
+   "finish": "stop",
+   "reply": "```python\nimport heapq\n\n\ndef toposort(graph):\n    \"\"\"Topologically sort nodes given a dict of node -> list of dependencies.\n    \n    Dependencies appear first in the output. Ties are broken alphabetically.\n    Raises ValueError if a cycle is detected.\n    \"\"\"\n    # Collect all nodes (both keys and dependency values)\n    nodes = set(graph.keys())\n    for deps in graph.values():\n        nodes.update(deps)\n\n    # In-degree = number of dependencies each node has\n    in_degree = {node: 0 for node in nodes}\n    for node, deps in graph.items():\n        in_degree[node] = len(deps)\n\n    # Reverse adjacency: dep -> list of nodes that depend on it\n    dependents = {node: [] for node in nodes}\n    for node, deps in graph.items():\n        for dep in deps:\n            dependents[dep].append(node)\n\n    # Min-heap of nodes with no remaining dependencies (alphabetical tie-breaking)\n    heap = [node for node in nodes if in_degree[node] == 0]\n    heapq.heapify(heap)\n\n    result = []\n    while heap:\n        node = heapq.heappop(heap)\n        result.append(node)\n        for dependent in dependents[node]:\n            in_degree[dependent] -= 1\n            if in_degree[dependent] == 0:\n                heapq.heappush(heap, dependent)\n\n    if len(result) != len(nodes):\n        raise ValueError(\"Cycle detected in graph\")\n\n    return result\n```"
+  },
+  {
+   "task": "topo_sort",
+   "rep": 2,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1918,
+   "seconds": 28.5,
+   "finish": "stop",
+   "reply": "```python\nimport heapq\n\n\ndef toposort(graph):\n    # Collect all nodes (keys + any node appearing only as a dependency)\n    nodes = set(graph.keys())\n    for deps in graph.values():\n        nodes.update(deps)\n\n    # in_degree[n] = number of unmet dependencies for n\n    in_degree = {node: 0 for node in nodes}\n    for node, deps in graph.items():\n        in_degree[node] = len(deps)\n\n    # dependents[d] = list of nodes that depend on d\n    dependents = {node: [] for node in nodes}\n    for node, deps in graph.items():\n        for d in deps:\n            dependents[d].append(node)\n\n    # Min-heap of ready nodes (all dependencies satisfied)\n    heap = [node for node in nodes if in_degree[node] == 0]\n    heapq.heapify(heap)\n\n    result = []\n    while heap:\n        node = heapq.heappop(heap)\n        result.append(node)\n        for dep in dependents[node]:\n            in_degree[dep] -= 1\n            if in_degree[dep] == 0:\n                heapq.heappush(heap, dep)\n\n    if len(result) != len(nodes):\n        raise ValueError(\"Cycle detected in graph\")\n\n    return result\n```"
+  },
+  {
+   "task": "wrap_text",
+   "rep": 0,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 2007,
+   "seconds": 29.7,
+   "finish": "stop",
+   "reply": "```python\nimport re\n\n\ndef wrap(text, width):\n    # Collapse runs of whitespace into single spaces, then strip\n    text = re.sub(r'\\s+', ' ', text).strip()\n\n    if not text:\n        return []\n\n    words = text.split(' ')\n\n    # Split any word longer than width into chunks of width\n    tokens = []\n    for word in words:\n        if len(word) <= width:\n            tokens.append(word)\n        else:\n            for i in range(0, len(word), width):\n                tokens.append(word[i:i + width])\n\n    # Greedily pack tokens into lines of at most width characters\n    lines = []\n    current_line = []\n    current_length = 0\n\n    for token in tokens:\n        if current_line:\n            if current_length + 1 + len(token) <= width:\n                current_line.append(token)\n                current_length += 1 + len(token)\n            else:\n                lines.append(' '.join(current_line))\n                current_line = [token]\n                current_length = len(token)\n        else:\n            current_line = [token]\n            current_length = len(token)\n\n    if current_line:\n        lines.append(' '.join(current_line))\n\n    return lines\n```"
+  },
+  {
+   "task": "wrap_text",
+   "rep": 1,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1614,
+   "seconds": 22.3,
+   "finish": "stop",
+   "reply": "```python\nimport re\n\n\ndef wrap(text, width):\n    if not text:\n        return []\n\n    # Collapse runs of whitespace into single spaces and strip\n    text = re.sub(r'\\s+', ' ', text).strip()\n\n    if not text:\n        return []\n\n    words = text.split(' ')\n\n    # Split words longer than width into chunks of size width\n    tokens = []\n    for word in words:\n        if len(word) > width:\n            for i in range(0, len(word), width):\n                tokens.append(word[i:i + width])\n        else:\n            tokens.append(word)\n\n    # Greedily wrap tokens into lines\n    lines = []\n    current = \"\"\n    for token in tokens:\n        if current:\n            if len(current) + 1 + len(token) <= width:\n                current += \" \" + token\n            else:\n                lines.append(current)\n                current = token\n        else:\n            current = token\n\n    if current:\n        lines.append(current)\n\n    return lines\n```"
+  },
+  {
+   "task": "wrap_text",
+   "rep": 2,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1857,
+   "seconds": 26.3,
+   "finish": "stop",
+   "reply": "```python\ndef wrap(text, width):\n    words = text.split()\n\n    if not words:\n        return []\n\n    # Split words longer than width into chunks of exactly width\n    tokens = []\n    for word in words:\n        if len(word) > width:\n            for i in range(0, len(word), width):\n                tokens.append(word[i:i + width])\n        else:\n            tokens.append(word)\n\n    # Greedily pack tokens into lines of at most width characters\n    lines = []\n    current = \"\"\n\n    for token in tokens:\n        if not current:\n            current = token\n        elif len(current) + 1 + len(token) <= width:\n            current += \" \" + token\n        else:\n            lines.append(current)\n            current = token\n\n    if current:\n        lines.append(current)\n\n    return lines\n```"
+  },
+  {
+   "task": "bugfix_binary_search",
+   "rep": 0,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 892,
+   "seconds": 14.7,
+   "finish": "stop",
+   "reply": "```python\ndef first_index(a, target):\n    lo, hi = 0, len(a)\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if a[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo if lo < len(a) and a[lo] == target else -1\n```\n\n**The bug:** The comparison `a[mid] <= target` makes the loop find the *upper bound* (position after the last occurrence of `target`), rather than the *lower bound* (position of the first occurrence). Changing `<=` to `<` makes it stop at the first element that is `>= target`, which is the first occurrence."
+  },
+  {
+   "task": "bugfix_binary_search",
+   "rep": 1,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1104,
+   "seconds": 16.2,
+   "finish": "stop",
+   "reply": "```python\ndef first_index(a, target):\n    lo, hi = 0, len(a)\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if a[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo if lo < len(a) and a[lo] == target else -1\n```\n\n**The bug:** The comparison used `<=` instead of `<`. With `a[mid] <= target`, the loop finds the *upper* bound (first index where value > target), so `lo` lands past all occurrences of `target`. Changing it to `a[mid] < target` makes it find the *lower* bound (first index where value \u2265 target), which is the first occurrence when `target` is present."
+  },
+  {
+   "task": "bugfix_binary_search",
+   "rep": 2,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1258,
+   "seconds": 18.9,
+   "finish": "stop",
+   "reply": "```python\ndef first_index(a, target):\n    lo, hi = 0, len(a)\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if a[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo if lo < len(a) and a[lo] == target else -1\n```\n\n**The bug:** The original used `a[mid] <= target`, which drives `lo` past *all* occurrences of `target`, landing on the first index where the value is *strictly greater* than target. That finds the **last** occurrence (or just past it), not the first.\n\n**The fix:** Change the condition to `a[mid] < target`. Now whenever `a[mid] >= target`, we\u6536\u7f29 the right bound (`hi = mid`), which pushes the search toward the **leftmost** position where the value is still `>= target`. After the loop, `lo` is the first index where `a[lo] >= target`; we then verify it actually equals `target`."
+  },
+  {
+   "task": "rate_limiter",
+   "rep": 0,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1125,
+   "seconds": 18.8,
+   "finish": "stop",
+   "reply": "```python\nfrom collections import deque\n\n\nclass Limiter:\n    def __init__(self, max_calls, period, clock):\n        self.max_calls = max_calls\n        self.period = period\n        self.clock = clock\n        self._timestamps = deque()\n\n    def allow(self):\n        t = self.clock()\n        cutoff = t - self.period\n        # Evict calls that fall outside the window (t - period, t]\n        while self._timestamps and self._timestamps[0] <= cutoff:\n            self._timestamps.popleft()\n        # Allow only if fewer than max_calls remain in the window\n        if len(self._timestamps) < self.max_calls:\n            self._timestamps.append(t)\n            return True\n        # Rejected calls are not recorded\n        return False\n```"
+  },
+  {
+   "task": "rate_limiter",
+   "rep": 1,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1287,
+   "seconds": 20.3,
+   "finish": "stop",
+   "reply": "```python\nfrom collections import deque\n\n\nclass Limiter:\n    def __init__(self, max_calls, period, clock):\n        self.max_calls = max_calls\n        self.period = period\n        self.clock = clock\n        self._timestamps = deque()\n\n    def allow(self):\n        t = self.clock()\n        # Remove timestamps outside the sliding window (t - period, t]\n        while self._timestamps and self._timestamps[0] <= t - self.period:\n            self._timestamps.popleft()\n\n        if len(self._timestamps) < self.max_calls:\n            self._timestamps.append(t)\n            return True\n        return False\n```\n\n**How it works:**\n\n- **`__init__`** stores the limit parameters and initializes an empty `deque` to record timestamps of allowed calls.\n- **`allow()`**\n  1. Reads the current time `t` from `clock()`.\n  2. Evicts the oldest timestamps that fall **outside** the window `(t \u2212 period, t]` (i.e., those `\u2264 t \u2212 period`). Because timestamps are appended in non-decreasing order, they sit at the left of the deque and can be popped in O(1) amortized.\n  3. If fewer than `max_calls` timestamps remain in the window, the call is **allowed**: record `t` and return `True`.\n  4. Otherwise the call is **rejected**: nothing is recorded (rejected calls must not count) and `False` is returned."
+  },
+  {
+   "task": "rate_limiter",
+   "rep": 2,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 1257,
+   "seconds": 19.2,
+   "finish": "stop",
+   "reply": "```python\nfrom collections import deque\n\n\nclass Limiter:\n    def __init__(self, max_calls, period, clock):\n        self.max_calls = max_calls\n        self.period = period\n        self.clock = clock\n        self._timestamps = deque()\n\n    def allow(self):\n        t = self.clock()\n        # Evict timestamps that fall outside the window (t - period, t]\n        # A timestamp t_prev is inside the window iff t - period < t_prev\n        # So we remove while t_prev <= t - period\n        while self._timestamps and self._timestamps[0] <= t - self.period:\n            self._timestamps.popleft()\n        if len(self._timestamps) < self.max_calls:\n            self._timestamps.append(t)\n            return True\n        return False\n```"
+  },
+  {
+   "task": "csv_parse",
+   "rep": 0,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 12699,
+   "seconds": 182.2,
+   "finish": "stop",
+   "reply": "```python\ndef parse_csv(s):\n    # Strip one trailing newline (CRLF or LF) so it doesn't create an empty row\n    if s.endswith('\\r\\n'):\n        s = s[:-2]\n    elif s.endswith('\\n'):\n        s = s[:-1]\n\n    if not s:\n        return []\n\n    rows = []\n    row = []\n    field = ''\n    in_quotes = False\n    i = 0\n    n = len(s)\n\n    while i < n:\n        c = s[i]\n        if in_quotes:\n            if c == '\"':\n                if i + 1 < n and s[i + 1] == '\"':\n                    field += '\"'\n                    i += 2\n                else:\n                    in_quotes = False\n                    i += 1\n            else:\n                field += c\n                i += 1\n        else:\n            if c == '\"':\n                in_quotes = True\n                i += 1\n            elif c == ',':\n                row.append(field)\n                field = ''\n                i += 1\n            elif c == '\\r':\n                row.append(field)\n                field = ''\n                rows.append(row)\n                row = []\n                if i + 1 < n and s[i + 1] == '\\n':\n                    i += 2\n                else:\n                    i += 1\n            elif c == '\\n':\n                row.append(field)\n                field = ''\n                rows.append(row)\n                row = []\n                i += 1\n            else:\n                field += c\n                i += 1\n\n    # Finalize the last row\n    row.append(field)\n    rows.append(row)\n\n    return rows\n```"
+  },
+  {
+   "task": "csv_parse",
+   "rep": 1,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 4109,
+   "seconds": 56.1,
+   "finish": "stop",
+   "reply": "```python\ndef parse_csv(s):\n    # Strip a single trailing line terminator so it doesn't create an empty row\n    if s.endswith('\\r\\n'):\n        s = s[:-2]\n    elif s.endswith('\\n'):\n        s = s[:-1]\n\n    if not s:\n        return []\n\n    rows = []\n    current_row = []\n    current_field = []\n    i = 0\n    n = len(s)\n    in_quotes = False\n    at_field_start = True\n\n    while i < n:\n        c = s[i]\n\n        if in_quotes:\n            if c == '\"':\n                if i + 1 < n and s[i + 1] == '\"':\n                    current_field.append('\"')\n                    i += 2\n                else:\n                    in_quotes = False\n                    i += 1\n            else:\n                current_field.append(c)\n                i += 1\n        else:\n            if at_field_start and c == '\"':\n                in_quotes = True\n                at_field_start = False\n                i += 1\n            elif c == ',':\n                current_row.append(''.join(current_field))\n                current_field = []\n                at_field_start = True\n                i += 1\n            elif c == '\\r':\n                current_row.append(''.join(current_field))\n                rows.append(current_row)\n                current_row = []\n                current_field = []\n                at_field_start = True\n                i += 1\n                if i < n and s[i] == '\\n':\n                    i += 1\n            elif c == '\\n':\n                current_row.append(''.join(current_field))\n                rows.append(current_row)\n                current_row = []\n                current_field = []\n                at_field_start = True\n                i += 1\n            else:\n                current_field.append(c)\n                at_field_start = False\n                i += 1\n\n    # Flush the last row (the stripped trailing newline means the last\n    # segment is a real row, not an artifact)\n    if current_field or current_row:\n        current_row.append(''.join(current_field))\n        rows.append(current_row)\n\n    return rows\n```"
+  },
+  {
+   "task": "csv_parse",
+   "rep": 2,
+   "ok": true,
+   "err": [],
+   "completion_tokens": 2540,
+   "seconds": 33.4,
+   "finish": "stop",
+   "reply": "```python\ndef parse_csv(s):\n    rows = []\n    row = []\n    field = []\n    i = 0\n    n = len(s)\n    in_quotes = False\n    field_started = False\n\n    while i < n:\n        c = s[i]\n\n        if in_quotes:\n            if c == '\"':\n                if i + 1 < n and s[i + 1] == '\"':\n                    field.append('\"')\n                    i += 2\n                else:\n                    in_quotes = False\n                    i += 1\n            else:\n                field.append(c)\n                i += 1\n        else:\n            if c == '\"' and not field_started:\n                in_quotes = True\n                field_started = True\n                i += 1\n            elif c == ',':\n                row.append(''.join(field))\n                field = []\n                field_started = False\n                i += 1\n            elif c == '\\r':\n                row.append(''.join(field))\n                field = []\n                field_started = False\n                rows.append(row)\n                row = []\n                if i + 1 < n and s[i + 1] == '\\n':\n                    i += 2\n                else:\n                    i += 1\n            elif c == '\\n':\n                row.append(''.join(field))\n                field = []\n                field_started = False\n                rows.append(row)\n                row = []\n                i += 1\n            else:\n                field.append(c)\n                field_started = True\n                i += 1\n\n    if field or row:\n        row.append(''.join(field))\n        rows.append(row)\n\n    return rows\n```"
+  }
+ ]
+}

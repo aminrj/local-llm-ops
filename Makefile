@@ -7,6 +7,7 @@ help:
 	@echo ""
 	@echo "  Build"
 	@echo "    make build-llamacpp          Build llama-server from source (CUDA, sm_86)"
+	@echo "    make build-llamacpp-q4       Build third checkout for Qwen4 (~/llama.cpp-q4)"
 	@echo "    make build-llamacpp-38       Build second checkout for Qwen3.8 (~/llama.cpp-38)"
 	@echo "    make update-llamacpp         Pull latest source and rebuild"
 	@echo ""
@@ -14,11 +15,13 @@ help:
 	@echo "    make download-qwen3.6        Qwen3.6-35B-A3B Q4_K_XL + mmproj"
 	@echo "    make download-qwen3.6-mtp    Same quant, MTP draft head (A/B candidate)"
 	@echo "    make download-qwen3.8        Qwen3.8-27B IQ4_XS + UD-Q3_K_XL + MTP head"
+	@echo "    make download-qwen4          Qwen4-35B-A3B UD-IQ4_XS (~30 GiB)"
 	@echo ""
 	@echo "  Run (one at a time — 24 GB fits exactly one model)"
 	@echo "    make run-qwen3.6-35b-a3b     35B-A3B  :8081  131k ctx, q4_0 KV   [codemode]"
 	@echo "    make run-beellama            27B DFlash :8082 turbo KV           [beellama]"
 	@echo "    make run-qwen3.8-27b         27B dense :8082  QUANT= CTX= SPEC=mtp"
+	@echo "    make run-qwen4-35b-a3b       Qwen4-35B-A3B :8083  131k ctx, q4_0 KV, MTP"
 	@echo "    make run-mtp                 35B-A3B MTP :8083 131k ctx          [A/B only]"
 	@echo ""
 	@echo "  Measure"
@@ -53,10 +56,16 @@ download-qwen3.6-mtp:
 download-qwen3.8:
 	bash scripts/download-qwen3.8.sh
 
+download-qwen4:
+	bash scripts/download-qwen4.sh
+
 # Second checkout: upstream support for Qwen3.8 without touching the build the
 # 35B-A3B daily driver runs on.
 build-llamacpp-38:
 	LLAMA_DIR=$(HOME)/llama.cpp-38 bash scripts/build-llamacpp.sh
+
+build-llamacpp-q4:
+	LLAMA_DIR=$(HOME)/llama.cpp-q4 bash scripts/build-llamacpp.sh
 
 # The run scripts detach the server themselves and block until /health answers,
 # so no backgrounding or output redirection here.
@@ -68,6 +77,9 @@ run-beellama:
 
 run-qwen3.8-27b:
 	bash scripts/run-qwen3.8-27b.sh
+
+run-qwen4-35b-a3b:
+	bash scripts/run-qwen4-35b-a3b.sh
 
 run-mtp:
 	bash scripts/run-qwen3.6-35b-a3b-mtp.sh
@@ -120,6 +132,6 @@ agent-logs:
 test:
 	python3 tests/test_arbiter.py
 
-.PHONY: help build-llamacpp build-llamacpp-38 update-llamacpp download-qwen3.6 download-qwen3.6-mtp download-qwen3.8 \
+.PHONY: help build-llamacpp build-llamacpp-38 update-llamacpp download-qwen3.6 download-qwen3.6-mtp download-qwen3.8 download-qwen4 build-llamacpp-q4 run-qwen4-35b-a3b \
         run-qwen3.6-35b-a3b run-beellama run-mtp run-qwen3.8-27b bench bench-ab \
         stop wait status logs logs-beellama agent-setup agent-status agent-logs test
