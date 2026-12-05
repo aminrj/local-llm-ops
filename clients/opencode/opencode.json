@@ -114,6 +114,23 @@
           }
         }
       }
+    },
+    "llamacpp-q4": {
+      "name": "llama.cpp (Qwen4-35B-A3B, :8083)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:8083/v1"
+      },
+      "models": {
+        "qwen4-35b-a3b": {
+          "name": "Qwen4-35B-A3B IQ4_XS + MTP (131k)",
+          "limit": {
+            "context": 131072,
+            "input": 124000,
+            "output": 16384
+          }
+        }
+      }
     }
   },
   "compaction": {

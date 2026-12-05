@@ -16,6 +16,9 @@ set -euo pipefail
 # the GPU back.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Pinned to the model the factory was measured on, whatever `llm agent` has selected for the assistant.
+# FACTORY_MODEL=qwen4 llm factory  tries the other one (the alias stays qwen3.8-27b-factory unless FACTORY_ALIAS is set).
+export AGENT_MODEL="${FACTORY_MODEL:-qwen38}"
 export AGENT_PORT="${FACTORY_PORT:-8084}"
 export AGENT_PARALLEL=1
 export AGENT_ALIAS="${FACTORY_ALIAS:-qwen3.8-27b-factory}"
