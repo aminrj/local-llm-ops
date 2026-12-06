@@ -48,8 +48,8 @@
 	}
 
 	# The owner's desk models, for the software factory's night work on the devbox: `llm factory` (:8084, the
-	# factory's own one-slot profile, tried first), `llm code` (:8081) and `llm 38` (:8082). Same client certificate
-	# rule as above. The factory only uses whichever model is already serving; nothing here can load, switch or hold
+	# factory's own one-slot profile, tried first), `llm code` (:8081), `llm 38` (:8082) and `llm q4` (:8083,
+	# Qwen4-35B-A3B, also the Qwen3.6 MTP A/B slot). Same client certificate rule as above. The factory only uses whichever model is already serving; nothing here can load, switch or hold
 	# a model, and the arbiter still treats them as the owner's.
 	@code path /code/v1/* /code/health
 	handle @code {
@@ -65,6 +65,17 @@
 	handle @q38 {
 		uri strip_prefix /38
 		reverse_proxy 127.0.0.1:8082 {
+			flush_interval -1
+			transport http {
+				response_header_timeout 900s
+			}
+		}
+	}
+
+	@q4 path /q4/v1/* /q4/health
+	handle @q4 {
+		uri strip_prefix /q4
+		reverse_proxy 127.0.0.1:8083 {
 			flush_interval -1
 			transport http {
 				response_header_timeout 900s
