@@ -11,12 +11,16 @@ Everything runs as a natively built `llama-server` binary. There is no Docker
 track any more — it was removed in `53e4f1e` because the images lagged behind
 Qwen3.6 architecture support.
 
-Three binaries are in play:
+Four binaries are in play:
 
 - **`~/llama.cpp`** — pinned upstream build. Runs the 35B-A3B MoE daily driver.
 - **`~/llama.cpp-38`** — current upstream. Runs Qwen3.8-27B, which needs an
   architecture the pinned build predates. Separate checkout so that pulling
   upstream cannot regress the daily driver.
+- **`~/llama.cpp-q4`** — mainline master (build 13005, 2026-12). Runs
+  Qwen4-35B-A3B, whose `qwen4exp` architecture and engram loading flags
+  (`--load-mode`, `--lazy-mode`, `--ple`) landed after the other two checkouts.
+  A third checkout for the same reason as `-38`.
 - **`~/beellama.cpp`** — fork. Runs Qwen3.6-27B for its TurboQuant
   (`turbo4` / `turbo3_tcq`) KV cache types. It was also the only source of
   DFlash speculative decoding; **that is upstream now** as
@@ -65,6 +69,14 @@ For the Qwen3.8 dense 27B, which needs the second checkout:
 make build-llamacpp-38   # once, clones ~/llama.cpp-38 and builds it
 make download-qwen3.8    # once, ~31 GB
 llm 38                   # or: make run-qwen3.8-27b
+```
+
+For Qwen4-35B-A3B (needs the third checkout):
+
+```bash
+make build-llamacpp-q4   # once, clones ~/llama.cpp-q4 and builds it
+make download-qwen4      # once, ~30 GiB (UD-IQ4_XS)
+llm q4                   # or: make run-qwen4-35b-a3b
 ```
 
 ---
@@ -344,6 +356,9 @@ local-llm-ops/
     ├── run-qwen3.6-35b-a3b-mtp.sh      # :8083  A/B candidate
     ├── run-beellama-qwen3.6-27b.sh     # :8082  beellama
     ├── run-qwen3.8-27b.sh              # :8082  dense 27B, upstream + MTP
+    ├── run-qwen4-35b-a3b.sh            # :8083  Qwen4 MoE, engram on SSD + MTP
+    ├── download-qwen4.sh               # UD-IQ4_XS (HF_HUB_DISABLE_XET=1: Xet stalled)
+    ├── eval-tasks.py                   # 8 coding tasks with hidden asserts, per-model pass rate
     ├── run-agent.sh                    # :8090  assistant profile (127.0.0.1, 2 slots, API key)
     ├── arbiter.py                      # who has the GPU: you or the assistant
     ├── agent-setup.sh                  # caddy + user units for agent mode
@@ -657,10 +672,76 @@ card driving a display. The `n_ctx_seq (131072) < n_ctx_train (262144)` warning
 llama.cpp prints on every start is cosmetic at this quant. A smaller quant
 (IQ4_XS or Q3_K_XL) would free 3-4 GiB and make the question worth revisiting.
 
+### Qwen4-35B-A3B on this card
+
+Measured 2026-12-05, IQ4_XS, each model in its own recommended config
+(`results/bench-final-*.json`, `results/eval-final-*.json`):
+
+| | Qwen3.8-27B | Qwen4-35B-A3B |
+|---|---|---|
+| Prefill 16k-96k | 930-1,256 tok/s | ~3,150 tok/s |
+| 96k prompt wall time | 95 s | 28 s |
+| Decode 1k / 16k / 48k / 96k | 80 / 72 / 60 / 56 | 62 / 68 / 86 / 85 tok/s |
+| Eval (8 tasks x 3) | 23/24 | 23/24 |
+| Seconds per task | 30.0 | 11.8 |
+| Context / peak VRAM | 196k / 22.4 GiB | 131k / 23.4 GiB |
+
+The config follows the vendor guide, not the 3.8 script: mmap with the engram
+table on SSD (`--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU`;
+`--no-mmap` would be wrong here), MTP depth 2, vendor sampling. What the sweep
+added: q8_0 KV, f16 KV and MTP depth 3 all peak at 24.1-24.3 GiB, under the
+700 MiB headroom this box needs, so q4_0 KV and `-ub 512` are the defaults.
+MTP costs ~1.2 GiB and buys ~1.3x on real code. Port 8083 is shared with the
+Qwen3.6 MTP candidate because the arbiter only protects desk ports 8081-8083.
+
+The eval is 8 small tasks and both models nearly max it, so it shows they are
+not far apart, not that they are equal. The speed numbers are the finding.
+
+### Qwen4 as the assistant's model
+
+The assistant (Lookout, Scout, the arbiter's `:8090` server) runs Qwen3.8-27B by default. It can run Qwen4-35B-A3B
+instead, and you switch at will:
+
+```bash
+llm agent q4          # select Qwen4 for the assistant and load it now, replacing whatever is serving
+llm agent 38          # and back
+llm agent model       # which one is selected, and which one is serving
+llm agent model q4    # select only: nothing is stopped; it loads at the arbiter's next start
+llm agent             # unchanged: lift the hold and let the arbiter load the selected model
+```
+
+`llm agent q4|38` does what `llm agent` does (stops any desk model, lifts your `llm desk` hold) and also stops the
+assistant's own server if it runs the other model, then loads the new one straight away instead of waiting out the
+arbiter's quiet window. Selecting is just a file, `~/.config/llm-agent/model` (`qwen38` | `qwen4`, absent = qwen38),
+which `scripts/run-agent.sh` reads at every start, so the arbiter needs no restart. Both models listen on `:8090`
+with the same key and the same `agent.log`, so Caddy, the arbiter and the VMs see no difference; llama-server
+ignores the `model` field of a request (checked with a wrong name), so clients configured for the 3.8 alias keep working.
+
+What differs in the Qwen4 profile (measured 2026-12-05, 2 slots, 131k, q4_0 KV, projector `mmproj-F16`):
+
+| | MTP on, projector on CPU | **MTP off, projector on GPU (default)** | MTP on, projector on GPU |
+|---|---|---|---|
+| Fresh screenshot (1,093 tokens) | 9.6 s | **1.2 s** | n/a |
+| Free VRAM idle | 1,247 MiB | **1,495 MiB** | 542 MiB |
+| Peak VRAM, vision + 25k text at once | 23,595 MiB | **23,482 MiB** | not run |
+
+The third column is below the 700 MiB this box needs, so it is out. The default keeps your 3.8 profile's choice: the
+projector on the GPU, because a screenshot dominates an agent step more than MTP's ~1.3x on decode. Flip it with
+`AGENT_SPEC=draft-mtp AGENT_MMPROJ_OFFLOAD=0`. It reads a screenshot correctly (error code, owner, button position).
+
+`llm factory` goes through the same script and is **pinned to Qwen3.8** whatever the assistant uses, so the factory's
+measured profile does not change under it; `FACTORY_MODEL=qwen4 llm factory` tries the other one. `llm status` shows the
+selected model and the one serving. Not measured: a real Lookout or Scout job on Qwen4 (only the speed, VRAM and one
+vision prompt), so treat the first night on it as the test.
+
+Clients: opencode (`clients/opencode/opencode.json`) and pi (`~/.pi/agent/models.json`, backed up as
+`models.json.bak-20261205`) both have a `llamacpp-q4` provider for the desk server on `:8083`; the defaults are unchanged.
+
 ### Switching models
 
 ```bash
 llm 38        # Qwen3.8-27B    :8082   llamacpp-27b/qwen3.8-27b
+llm q4        # Qwen4-35B-A3B  :8083   (alias: q435b, 4)   llm q4 low|high|xhigh|off   llamacpp-q4/qwen4-35b-a3b
 llm code      # Qwen3.6-35B    :8081   llamacpp/qwen3.6-35b-a3b
 llm bee       # Qwen3.6-27B    :8082   beellama/qwen3.6-27b-dflash
 llm off
@@ -678,8 +759,36 @@ on this box means re-prefilling 150k tokens at ~216 tok/s. Stop-then-start is
 an intent you express by name, through `llm`; the scripts themselves stay
 loud and safe for benchmarks and cold starts.
 
-Client-side you still have to pick the matching model, since the port decides
-which one is actually there.
+### Picking the model in opencode
+
+opencode's default provider is `desk` (`127.0.0.1:8080`, `scripts/desk-switch.py`,
+unit `llm-desk-switch`). It lists Qwen4-35B-A3B, Qwen3.8-27B and Qwen3.6-35B-A3B; the
+first request for a model that is not serving runs `llm q4|38|code` and then answers.
+So picking a model in opencode's model list (`/models`) is a switch, and the first
+answer waits for the load (15 s warm, ~2.5 min when the 30 GiB Qwen4 files are cold
+on SSD).
+
+A switch drops the running model's KV, so the switcher refuses one (HTTP 409, with the
+reason, shown in opencode) while the serving model is answering a request, whether
+through the switcher or straight on its port: its log was written in the last 20 s.
+Like `llm q4` typed by hand, a switch stops the assistant's model if it is serving.
+
+The per-port providers (`llamacpp-q4`, `llamacpp-27b`, `llamacpp`, ...) are still
+there; they never load anything, and only answer when their model is the one up.
+
+```bash
+llm desk          # hold the GPU 4 h and load your desk model (Qwen4) unless one serves
+llm desk model 38 # make `llm desk` load Qwen3.8 instead (q4 | 38 | code)
+```
+
+### Qwen4's chat template and reasoning efforts
+
+The official template raises on any effort but `xhigh|high|low|off`, so OpenAI-style
+values failed with a 400: opencode's `medium` variant, and Lookout's `hunter_repair`
+task (`reasoning_effort: medium`). `run-qwen4-35b-a3b.sh` loads
+`templates/qwen4-35b-a3b.jinja` instead: the GGUF's template with `minimal -> low`,
+`medium -> high`, `max -> xhigh` added before that check. llama.cpp probes the template
+at load and treats the mapped values as aliases. `CHAT_TEMPLATE=` uses the embedded one.
 
 Servers bind `0.0.0.0` with no API key, so anything on your network can reach
 them. That is fine behind WSL2's NAT. With mirrored networking (which this box

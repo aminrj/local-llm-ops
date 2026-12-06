@@ -1,0 +1,14 @@
+[Unit]
+Description=Desk model switcher: one endpoint (127.0.0.1:8080) for opencode; picking a model loads it
+After=default.target
+
+[Service]
+Type=simple
+# llm.sh needs nvidia-smi, curl, ss and systemd-run; a user unit's default PATH lacks /usr/lib/wsl/lib.
+Environment=PATH=/usr/lib/wsl/lib:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 @REPO@/scripts/desk-switch.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
