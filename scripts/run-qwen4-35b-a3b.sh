@@ -45,6 +45,10 @@ LOG_FILE="${LOG_FILE:-$LOG_DIR/qwen4.log}"
 SERVER="${SERVER:-$HOME/llama.cpp-q4/build/bin/llama-server}"
 HOST="${HOST:-0.0.0.0}"
 ALIAS="${ALIAS:-qwen4-35b-a3b}"
+# The GGUF's own template with one change: minimal/medium/max map to low/high/xhigh instead of raising. Clients
+# that speak OpenAI efforts (opencode's variants, Lookout's hunter_repair at "medium") got a 400 from the official
+# one. CHAT_TEMPLATE= (empty) uses the template embedded in the GGUF.
+CHAT_TEMPLATE="${CHAT_TEMPLATE-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/templates/qwen4-35b-a3b.jinja}"
 # Knobs the assistant profile (scripts/run-agent.sh) sets; the defaults are the
 # desk profile: one slot, no key, no vision projector, no thinking budget.
 PARALLEL="${PARALLEL:-1}"
@@ -70,6 +74,7 @@ MODEL_FILE="$MODEL_DIR/$QUANT/Qwen4-35B-A3B-$QUANT-00001-of-00002.gguf"
 
 [ -x "$SERVER" ] || { echo "ERROR: $SERVER not built: LLAMA_DIR=\$HOME/llama.cpp-q4 bash scripts/build-llamacpp.sh" >&2; exit 1; }
 [ -f "$MODEL_FILE" ] || { echo "ERROR: $MODEL_FILE not found." >&2; exit 1; }
+[ -z "$CHAT_TEMPLATE" ] || [ -f "$CHAT_TEMPLATE" ] || { echo "ERROR: CHAT_TEMPLATE $CHAT_TEMPLATE not found." >&2; exit 1; }
 
 # 24 GB holds one model. Never start on top of a live server.
 if pgrep -x llama-server >/dev/null 2>&1; then
@@ -90,6 +95,7 @@ if [ -n "$API_KEY_FILE" ]; then
 fi
 
 EXTRA_ARGS=()
+[ -n "$CHAT_TEMPLATE" ] && EXTRA_ARGS+=(--chat-template-file "$CHAT_TEMPLATE")
 if [ -n "$MMPROJ_FILE" ]; then
   [ -f "$MMPROJ_FILE" ] || { echo "ERROR: $MMPROJ_FILE not found. Run: make download-qwen4" >&2; exit 1; }
   EXTRA_ARGS+=(--mmproj "$MMPROJ_FILE")

@@ -9,7 +9,8 @@ set -euo pipefail
 #
 # What it sets up (all user-level, nothing touches your desk servers):
 #   - caddy (apt) for the mutual-TLS front end on :8743; the system unit stays off
-#   - systemd user units llm-arbiter and llm-agent-proxy, rendered for this repo path
+#   - systemd user units llm-arbiter, llm-agent-proxy and llm-desk-switch (opencode's one endpoint for every desk
+#     model, scripts/desk-switch.py), rendered for this repo path
 #   - lingering for your user, so the units run without a login shell
 #   - ~/.config/llm-agent/arbiter.env with the defaults (edit it, then restart the unit); keys
 #     added later (AUTO_OFF*) are appended to an existing file, values you changed are kept
@@ -111,7 +112,7 @@ EOF
 fi
 
 say "user units"
-for u in llm-arbiter llm-agent-proxy; do
+for u in llm-arbiter llm-agent-proxy llm-desk-switch; do
   rendered="$(sed "s#@REPO@#$REPO#g" "$REPO/agent/systemd/$u.service")"
   if [ -f "$UNITS/$u.service" ] && [ "$(cat "$UNITS/$u.service")" = "$rendered" ]; then
     ok "$u.service up to date"
@@ -125,9 +126,10 @@ for u in llm-arbiter llm-agent-proxy; do
 done
 run systemctl --user daemon-reload
 run systemctl --user enable --now llm-arbiter
+run systemctl --user enable --now llm-desk-switch
 # A changed unit, script or arbiter.env only takes effect after a restart
-if (( YES )); then systemctl --user restart llm-arbiter; ok "llm-arbiter restarted"
-else todo "systemctl --user restart llm-arbiter"; fi
+if (( YES )); then systemctl --user restart llm-arbiter llm-desk-switch; ok "llm-arbiter and llm-desk-switch restarted"
+else todo "systemctl --user restart llm-arbiter llm-desk-switch"; fi
 if (( ! missing )); then
   run systemctl --user enable --now llm-agent-proxy
   run systemctl --user restart llm-agent-proxy

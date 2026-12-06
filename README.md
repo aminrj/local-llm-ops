@@ -759,8 +759,36 @@ on this box means re-prefilling 150k tokens at ~216 tok/s. Stop-then-start is
 an intent you express by name, through `llm`; the scripts themselves stay
 loud and safe for benchmarks and cold starts.
 
-Client-side you still have to pick the matching model, since the port decides
-which one is actually there.
+### Picking the model in opencode
+
+opencode's default provider is `desk` (`127.0.0.1:8080`, `scripts/desk-switch.py`,
+unit `llm-desk-switch`). It lists Qwen4-35B-A3B, Qwen3.8-27B and Qwen3.6-35B-A3B; the
+first request for a model that is not serving runs `llm q4|38|code` and then answers.
+So picking a model in opencode's model list (`/models`) is a switch, and the first
+answer waits for the load (15 s warm, ~2.5 min when the 30 GiB Qwen4 files are cold
+on SSD).
+
+A switch drops the running model's KV, so the switcher refuses one (HTTP 409, with the
+reason, shown in opencode) while the serving model is answering a request, whether
+through the switcher or straight on its port: its log was written in the last 20 s.
+Like `llm q4` typed by hand, a switch stops the assistant's model if it is serving.
+
+The per-port providers (`llamacpp-q4`, `llamacpp-27b`, `llamacpp`, ...) are still
+there; they never load anything, and only answer when their model is the one up.
+
+```bash
+llm desk          # hold the GPU 4 h and load your desk model (Qwen4) unless one serves
+llm desk model 38 # make `llm desk` load Qwen3.8 instead (q4 | 38 | code)
+```
+
+### Qwen4's chat template and reasoning efforts
+
+The official template raises on any effort but `xhigh|high|low|off`, so OpenAI-style
+values failed with a 400: opencode's `medium` variant, and Lookout's `hunter_repair`
+task (`reasoning_effort: medium`). `run-qwen4-35b-a3b.sh` loads
+`templates/qwen4-35b-a3b.jinja` instead: the GGUF's template with `minimal -> low`,
+`medium -> high`, `max -> xhigh` added before that check. llama.cpp probes the template
+at load and treats the mapped values as aliases. `CHAT_TEMPLATE=` uses the embedded one.
 
 Servers bind `0.0.0.0` with no API key, so anything on your network can reach
 them. That is fine behind WSL2's NAT. With mirrored networking (which this box

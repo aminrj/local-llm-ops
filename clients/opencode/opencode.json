@@ -1,8 +1,41 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "lsp": true,
-  "model": "llamacpp-27b/qwen3.8-27b",
+  "model": "desk/qwen4-35b-a3b",
   "providers": {
+    "desk": {
+      "name": "Desk (pick a model, it loads; :8080)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:8080/v1"
+      },
+      "models": {
+        "qwen4-35b-a3b": {
+          "name": "Qwen4-35B-A3B (131k)",
+          "limit": {
+            "context": 131072,
+            "input": 124000,
+            "output": 16384
+          }
+        },
+        "qwen3.8-27b": {
+          "name": "Qwen3.8-27B (196k)",
+          "limit": {
+            "context": 196608,
+            "input": 148000,
+            "output": 16384
+          }
+        },
+        "qwen3.6-35b-a3b": {
+          "name": "Qwen3.6-35B-A3B (131k)",
+          "limit": {
+            "context": 131072,
+            "input": 124000,
+            "output": 16384
+          }
+        }
+      }
+    },
     "llamacpp-27b": {
       "name": "llama.cpp (dense 27B, :8082)",
       "package": "@opencode/ai/providers/openai-compatible",

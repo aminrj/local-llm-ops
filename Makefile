@@ -38,7 +38,7 @@ help:
 	@echo "    make agent-setup [ARGS=--yes] Caddy mTLS proxy + GPU arbiter as user units (check first)"
 	@echo "    make agent-status            Arbiter state, agent server, proxy"
 	@echo "    make agent-logs              Tail the arbiter and the agent model log"
-	@echo "    make test                    Arbiter policy tests"
+	@echo "    make test                    Arbiter policy and desk switcher tests"
 	@echo ""
 
 build-llamacpp:
@@ -131,6 +131,7 @@ agent-logs:
 
 test:
 	python3 tests/test_arbiter.py
+	python3 tests/test_desk_switch.py
 
 .PHONY: help build-llamacpp build-llamacpp-38 update-llamacpp download-qwen3.6 download-qwen3.6-mtp download-qwen3.8 download-qwen4 build-llamacpp-q4 run-qwen4-35b-a3b \
         run-qwen3.6-35b-a3b run-beellama run-mtp run-qwen3.8-27b bench bench-ab \

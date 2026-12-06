@@ -20,7 +20,9 @@ running by accident.
   llm bee           Qwen3.6-27B DFlash  :8082   beellama/qwen3.6-27b-dflash
   llm factory       Qwen3.8-27B, the software factory's profile :8084 (one slot, 131k, key)
   llm off           stop everything (the assistant may take the GPU after 10 min)
-  llm desk [hours]  keep the GPU for yourself (default 4 h): stops the assistant's model
+  llm desk [hours]  keep the GPU for yourself (default 4 h): stops the assistant's model and
+                    loads your desk model (Qwen4 unless set below), unless a desk model already serves
+  llm desk model [q4|38|code]  show or set the model `llm desk` loads (no GPU change)
   llm agent         stop any desk model, lift the hold, and load the assistant's model now
   llm agent q4|38   pick the assistant's model (Qwen4-35B-A3B | Qwen3.8-27B) and load it now,
                     replacing whatever is serving, even the other assistant model
@@ -103,6 +105,13 @@ agent_running() {
   esac
 }
 
+# The model `llm desk` loads: $DESK_MODEL, else $AGENT_CONF/desk-model (q4 | 38 | code), else q4.
+desk_selected() {
+  local m="${DESK_MODEL:-}"
+  [ -z "$m" ] && [ -r "$AGENT_CONF/desk-model" ] && m="$(tr -d '[:space:]' < "$AGENT_CONF/desk-model")"
+  echo "${m:-q4}"
+}
+
 agent_model_name() {
   case "$1" in
     qwen4)  echo "Qwen4-35B-A3B" ;;
@@ -158,11 +167,25 @@ target="${1:-status}"
 case "$target" in
   status|st)      echo "Serving:"; status ;;
   off|stop)       exec bash "$HERE/codeoff.sh" ;;
-  desk)           shift; hours="${1:-4}"
+  desk)           shift
+                  if [ "${1:-}" = model ]; then
+                    shift
+                    if [ $# -eq 0 ]; then echo "desk model: $(desk_selected)"; exit 0; fi
+                    case "$1" in q4|38|code) ;; *) echo "ERROR: unknown desk model '$1'. Expected: q4 | 38 | code" >&2; exit 1 ;; esac
+                    mkdir -p "$AGENT_CONF"; echo "$1" > "$AGENT_CONF/desk-model"
+                    echo "llm desk now loads '$1'. Nothing was started or stopped."; exit 0
+                  fi
+                  hours="${1:-4}"
                   [[ "$hours" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "ERROR: 'llm desk' takes hours, e.g. llm desk 4" >&2; exit 1; }
                   curl -sf -m 30 -X POST -H 'Content-Type: application/json' -d "{\"hours\": $hours}" \
                     http://127.0.0.1:8091/hold >/dev/null || { echo "ERROR: arbiter not running (make agent-setup)" >&2; exit 1; }
-                  echo "GPU held for you for ${hours} h; the assistant's model is stopped."; status ;;
+                  echo "GPU held for you for ${hours} h; the assistant's model is stopped."
+                  # A desk model already serving (or loading) is left alone: no lost KV, no reload.
+                  if pgrep -a -x llama-server 2>/dev/null | grep -qv -- '--port 8090'; then status; exit 0; fi
+                  m=$(desk_selected)
+                  echo "Loading your desk model: llm $m"
+                  bash "$HERE/codeoff.sh" >/dev/null 2>&1   # the assistant's server, if the arbiter is still stopping it
+                  exec bash "$HERE/llm.sh" "$m" ;;
   stayon)         shift; hours="${1:-4}"
                   [[ "$hours" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "ERROR: 'llm stayon' takes hours, e.g. llm stayon 4" >&2; exit 1; }
                   curl -sf -m 30 -X POST -H 'Content-Type: application/json' -d "{\"hours\": $hours}" \
