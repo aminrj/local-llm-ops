@@ -1,6 +1,7 @@
 """Policy tests for scripts/arbiter.py: python3 -m pytest tests/ (or python3 tests/test_arbiter.py)."""
 import importlib.util
 import pathlib
+import re
 import sys
 
 spec = importlib.util.spec_from_file_location("arbiter", pathlib.Path(__file__).resolve().parents[1] / "scripts/arbiter.py")
@@ -192,3 +193,15 @@ def test_failed_load_backs_off_a_quiet_window():
     m.agent_stopping = True
     assert arbiter.decide(obs(now=NOW + 15), m, C).action == "none"
     assert arbiter.decide(obs(now=NOW + 601), m, C).action == "start"
+
+
+def test_comfy_is_a_running_program_not_a_mention():
+    # 2026-12-21: a shell command that only mentioned the name stopped the agent server; no ComfyUI was installed
+    pat = re.compile(C.comfy_pattern, re.I)
+    assert arbiter.comfy_program(["/usr/bin/python3", "/home/a/ComfyUI/main.py", "--listen"], pat)
+    assert arbiter.comfy_program(["/home/a/.local/bin/comfy", "launch"], pat)
+    assert arbiter.comfy_program(["python", "-u", "ComfyUI/main.py"], pat)
+    assert not arbiter.comfy_program(["/bin/bash", "-c", "grep -i comfyui scripts/arbiter.py"], pat)
+    assert not arbiter.comfy_program(["grep", "comfyui", "x"], pat)
+    assert not arbiter.comfy_program(["ssh", "devbox", "ls ~/ComfyUI"], pat)
+    assert not arbiter.comfy_program(["python3", "scripts/arbiter.py"], pat)
