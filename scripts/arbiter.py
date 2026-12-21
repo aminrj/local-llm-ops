@@ -80,7 +80,7 @@ class Config:
     vram_busy_mib: int = env_int("VRAM_BUSY_MIB", 3000)
     start_timeout_seconds: int = env_int("START_TIMEOUT_SECONDS", 420)
     poll_seconds: int = env_int("POLL_SECONDS", 15)
-    comfy_pattern: str = os.environ.get("COMFY_PATTERN", "comfyui")
+    comfy_pattern: str = os.environ.get("COMFY_PATTERN", "comfy")
     night_handover: bool = os.environ.get("NIGHT_HANDOVER", "0") == "1"
     night_hour: int = env_int("NIGHT_HOUR", 1)
     night_idle_seconds: int = env_int("NIGHT_IDLE_SECONDS", 7200)
@@ -234,6 +234,35 @@ def proc_cmdlines() -> list[str]:
     return out
 
 
+def proc_argvs() -> list[list[str]]:
+    out = []
+    for p in pathlib.Path("/proc").iterdir():
+        if not p.name.isdigit():
+            continue
+        try:
+            raw = (p / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if raw:
+            out.append([a.decode(errors="replace") for a in raw.split(b"\0") if a])
+    return out
+
+
+def comfy_program(argv: list[str], pattern: re.Pattern[str]) -> bool:
+    """A ComfyUI server: the program itself (`comfy launch`, a `comfyui` binary) or the script an interpreter runs
+    (`python .../ComfyUI/main.py`). Not any command line that only mentions the name: on 2026-12-21 a shell command
+    holding the word took the GPU away from the factory, with no ComfyUI installed at all."""
+    if not argv:
+        return False
+    program = argv[0].rsplit("/", 1)[-1]
+    if pattern.search(program):
+        return True
+    if program.startswith(("python", "uv")):
+        script = next((a for a in argv[1:] if not a.startswith("-") and a not in ("run",)), "")
+        return bool(pattern.search(script))
+    return False
+
+
 def desk_server_running(c: Config) -> bool:
     """A llama-server process that is not the agent's: a desk model, possibly still loading."""
     agent = set(agent_pids(c))
@@ -354,7 +383,7 @@ def observe(c: Config) -> Observed:
         hold_until=hold_until(c),
         desk_up=any(http_ok(p) for p in c.desk_ports),
         desk_proc=desk_server_running(c),
-        comfy=any(comfy_re.search(cmd) for cmd in proc_cmdlines()),
+        comfy=any(comfy_program(argv, comfy_re) for argv in proc_argvs()),
         vram_used_mib=vram_used_mib(),
         agent_up=bool(pids),
         agent_healthy=bool(pids) and http_ok(c.agent_port),
